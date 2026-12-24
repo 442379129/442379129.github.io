@@ -7049,6 +7049,53 @@
           } catch (e) { gift = null; }
           return { text: text || reply.replace(/\[\[GIFT:[\s\S]*?\]\]/g, "").trim(), gift: gift };
         }
+        /* 後備偵測：模型寫到贈禮／求婚但漏咗標記嗰陣，卡自己認強訊號補返禮盒。
+           只認真動作，討論將來、揀禮物、回憶舊禮、講笑、拒絕一律唔彈。 */
+        var GIFT_FALLBACK_DESIGN = {
+          david: "platinum and white diamond with emerald accent, dark walnut box, deep green velvet, cedar sprig, restrained finance aesthetic",
+          xiaoshu: "black gold geometry with white diamond and black onyx baguettes, black piano-lacquer box, dark leather desk, strict music president aesthetic",
+          pg: "rose gold with pearl and warm jade, warm wooden box, natural linen, soft morning light, homely warmth",
+          qingsong: "antique gold with imperial jadeite and pigeon-blood ruby, dark lacquer case, champagne silk, old books, old-money Hong Kong aesthetic",
+          mreasonchan: "pale gold with pearl and moonstone, cream velvet box, cotton cloth, warm home light, gentle housekeeper aesthetic",
+          mreasonchan2: "silver with blue sapphire and white diamonds, navy velvet box, cool stage light, idol companion aesthetic"
+        };
+        function giftFallbackItem(text) {
+          var map = [
+            ["ring", /戒指|钻戒|鑽戒/], ["necklace", /项链|項鏈|颈链|頸鏈/],
+            ["bracelet", /手镯|手鐲|手链|手鏈|手环|手環/], ["earring", /耳坠|耳墜|耳环|耳環|耳钉|耳釘/],
+            ["brooch", /胸针|胸針/], ["watch", /腕表|腕錶|手表|手錶|女表|女錶/],
+            ["perfume", /香水/], ["antique", /冠冕|皇冠|王冠/], ["jade", /玉佩|翡翠吊坠|翡翠吊墜/],
+            ["hairpin", /发簪|髮簪|簪子/], ["seal", /印章|玉玺|玉璽/]
+          ];
+          for (var i = 0; i < map.length; i++) { if (map[i][1].test(text)) return map[i][0]; }
+          return "";
+        }
+        function giftFallback(replyText, userText) {
+          var reply = String(replyText || "");
+          var user = String(userText || "");
+          if (!reply.trim()) return null;
+          if (/(开玩笑|開玩笑|讲笑|講笑|逗你玩|唔好当真|不要当真)/.test(reply)) return null;
+          var proposalReply = /(单膝跪|單膝跪|跪下[^。！？]{0,16}(求婚|戒指|嫁)|嫁给我|嫁畀我|嫁给我吧|娶你|做我太太|做我老婆|戴上[^。！？]{0,8}戒指|戒指[^。！？]{0,8}戴上|打开[^。！？]{0,8}戒指盒|打開[^。！？]{0,8}戒指盒|掏出[^。！？]{0,8}戒指|拿出[^。！？]{0,8}戒指盒|向你求婚|同你求婚|跟你求婚)/.test(reply);
+          var giftReply = /((递出|遞出|递给|遞給|推到[^。！？]{0,6}面前|推过|推過|拿出|取出|打开|打開)[^。！？]{0,14}(盒|匣|礼物|禮物|戒指|项链|項鏈|手镯|手鐲|耳坠|耳墜|胸针|胸針|腕表|腕錶|手表|手錶|香水|冠冕|玉佩|发簪|髮簪|印章)|(为你|為你|帮你|幫你|替你)戴上|(送给你|送畀你)[^。！？]{0,14}(戒指|项链|項鏈|手镯|手鐲|耳坠|耳墜|胸针|胸針|腕表|腕錶|手表|手錶|香水|冠冕|玉佩|发簪|髮簪|印章|礼物|禮物))/.test(reply);
+          var userSetup = /(单膝跪|單膝跪|跪下|求婚|打开[^。！？]{0,8}戒指盒|打開[^。！？]{0,8}戒指盒|递出[^。！？]{0,10}(盒|礼物|禮物)|遞出[^。！？]{0,10}(盒|礼物|禮物)|推到[^。！？]{0,6}面前)/.test(user);
+          var replyRefuses = /(不要|不行|拒绝|拒絕|算了|算啦|别这样|別這樣)/.test(reply.slice(0, 60));
+          var hypothetical = /(如果|假如|将来|將來|以后|以後| someday|梦里|夢裡|梦见|夢見|回忆|回憶|上次|之前送|讨论|討論|商量|挑选|挑選|比较|比較|会不会|會不會|打算)/.test(reply);
+          var isProposal = proposalReply || (userSetup && /(求婚|跪|戒指|嫁)/.test(user) && !replyRefuses);
+          var isGift = giftReply || (userSetup && !replyRefuses);
+          if (!isProposal && !isGift) return null;
+          if (hypothetical && !/(单膝跪|單膝跪|嫁给我|嫁畀我|戴上|递出|遞出|推到)/.test(reply)) return null;
+          var itemType = isProposal ? "ring" : (giftFallbackItem(reply + user) || "custom");
+          var names = { ring: "求婚戒指", necklace: "项链", bracelet: "手镯", earring: "耳坠", brooch: "胸针", watch: "女士腕表", perfume: "香水", antique: "古董冠冕", jade: "玉佩", hairpin: "发簪", seal: "印章", custom: "定制信物" };
+          return {
+            itemType: itemType,
+            itemName: names[itemType] || "一份礼物",
+            occasion: isProposal ? "求婚" : "赠礼",
+            cardTitle: isProposal ? "这一次，我想把你留在身边。" : "这份心意，收好。",
+            cardSub: isProposal ? "盒子打开之前，先听我把话说完。" : "不是随手买的，是想了很久才选的。",
+            opened: false,
+            fallback: true
+          };
+        }
         function giftLibraryPick(styleKey, itemType, personaId) {
           var pool = (GIFT_LIBRARY_INDEX[styleKey] && GIFT_LIBRARY_INDEX[styleKey][itemType]) ||
             (GIFT_LIBRARY_INDEX.david && GIFT_LIBRARY_INDEX.david[itemType]) || [];
@@ -7505,10 +7552,12 @@
             $("chatPending").textContent = "諗緊，唔好催。";
             if (r.reply) {
               var giftParsed = giftExtract(r.reply);
+              if (!giftParsed.gift && !confirmations) giftParsed.gift = giftFallback(giftParsed.text, text);
               var replyMsg = { role: "assistant", content: giftParsed.text, ts: Date.now() };
               if (giftParsed.gift) {
                 giftParsed.gift.giver = (currentPersona() && currentPersona().name) || "";
                 giftParsed.gift.styleKey = giftStyleKeyFor(currentPersona());
+                if (!giftParsed.gift.design) giftParsed.gift.design = GIFT_FALLBACK_DESIGN[giftParsed.gift.styleKey] || "";
                 replyMsg.gift = giftParsed.gift;
               }
               if (festivalEvents.length) {
@@ -8377,10 +8426,12 @@
             storySetSending(false);
             if (r.reply) {
               var storyGiftParsed = giftExtract(r.reply);
+              if (!storyGiftParsed.gift) storyGiftParsed.gift = giftFallback(storyGiftParsed.text, text);
               var storyReplyMsg = { role: "assistant", content: storyGiftParsed.text, ts: Date.now() };
               if (storyGiftParsed.gift) {
                 storyGiftParsed.gift.giver = c.name || "";
                 storyGiftParsed.gift.styleKey = giftStyleKeyFor(c);
+                if (!storyGiftParsed.gift.design) storyGiftParsed.gift.design = GIFT_FALLBACK_DESIGN[storyGiftParsed.gift.styleKey] || "";
                 storyReplyMsg.gift = storyGiftParsed.gift;
               }
               storyHistory.push(storyReplyMsg);
