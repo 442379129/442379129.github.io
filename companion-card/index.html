@@ -7085,13 +7085,13 @@
           if (!isProposal && !isGift) return null;
           if (hypothetical && !/(单膝跪|單膝跪|嫁给我|嫁畀我|戴上|递出|遞出|推到)/.test(reply)) return null;
           var itemType = isProposal ? "ring" : (giftFallbackItem(reply + user) || "custom");
-          var names = { ring: "求婚戒指", necklace: "项链", bracelet: "手镯", earring: "耳坠", brooch: "胸针", watch: "女士腕表", perfume: "香水", antique: "古董冠冕", jade: "玉佩", hairpin: "发簪", seal: "印章", custom: "定制信物" };
+          var names = { ring: "求婚戒指", necklace: "項鏈", bracelet: "手鐲", earring: "耳墜", brooch: "胸針", watch: "女士腕錶", perfume: "香水", antique: "古董冠冕", jade: "玉佩", hairpin: "髮簪", seal: "印章", custom: "定制信物" };
           return {
             itemType: itemType,
-            itemName: names[itemType] || "一份礼物",
-            occasion: isProposal ? "求婚" : "赠礼",
-            cardTitle: isProposal ? "这一次，我想把你留在身边。" : "这份心意，收好。",
-            cardSub: isProposal ? "盒子打开之前，先听我把话说完。" : "不是随手买的，是想了很久才选的。",
+            itemName: names[itemType] || "一份禮物",
+            occasion: isProposal ? "求婚" : "贈禮",
+            cardTitle: isProposal ? "今次，我想留你喺我身邊。" : "呢份心意，收好。",
+            cardSub: isProposal ? "開盒之前，聽我講埋先。" : "唔係隨手買嘅，係諗咗好耐先揀。",
             opened: false,
             fallback: true
           };
