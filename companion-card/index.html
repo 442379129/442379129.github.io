@@ -540,6 +540,19 @@
       }
       .chat-msg.him { align-self: flex-start; background: #ffffff; color: #1c1c1c; border-bottom-left-radius: 5px; }
       .chat-msg.me { align-self: flex-end; background: #dcf8c6; color: #1c1c1c; border-bottom-right-radius: 5px; }
+      .chat-msg.festival-letter {
+        align-self: center; width: 94%; max-width: 94%; box-sizing: border-box;
+        padding: 16px 18px 10px; border-radius: 14px; line-height: 1.75;
+        background: linear-gradient(160deg, #fffdf4 0%, #fdf3dd 55%, #fbe9d7 100%);
+        border: 1px solid #e3c98f; color: #3d2f1e;
+        box-shadow: 0 4px 18px rgba(120, 84, 20, 0.18);
+        font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif;
+      }
+      .festival-letter-title {
+        display: block; text-align: center; font-size: 0.86rem; font-weight: 700;
+        letter-spacing: 0.35em; text-indent: 0.35em; color: #a06a1c;
+        padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px dashed #e3c98f;
+      }
       .chat-msg .chat-text { display: block; }
       .chat-text em { font-style: italic; }
       .chat-text strong { font-weight: 700; }
@@ -1928,6 +1941,8 @@
         var avatarOverrides = {}; // 本機自訂頭像 {personaId: data URL}，唔入備份
         var activePersonaId = "david";
         var chatHistories = {}; // { personaId: [{role:"user"|"assistant", content:"..."}] }
+        var festivalLettersDone = {}; // 節日信已觸發記錄 { personaId: { "2026-christmas": true } }，每位陪伴者每個節日只收一封
+        var firstChatAt = {}; // 每位陪伴者首次聊天時間 { personaId: { ts, approx } }，周年信靠佢；approx=按現存最早記錄推算
         /* 劇情版狀態：一次只顯示一個版本。char 沿用陪伴版人設（陪伴版揀邊個，
            入劇情版就自動跟邊個）；劇情版自加嘅人設只存喺呢度，唔返陪伴版；
            user 人設同世界觀只喺劇情版用；劇情對話同陪伴版對話分開存。 */
@@ -1985,6 +2000,15 @@
             out.quote = { role: m.quote.role, text: m.quote.text.slice(0, 2000) };
           }
           if (m.imagesStripped === true) out.imagesStripped = true;
+          if (m.festivalLetter && typeof m.festivalLetter === "object") {
+            var flNames = Object.prototype.toString.call(m.festivalLetter.names) === "[object Array]"
+              ? m.festivalLetter.names.filter(function (s) { return typeof s === "string" && s; }).map(function (s) { return s.slice(0, 20); }).slice(0, 3)
+              : [];
+            var flIcons = Object.prototype.toString.call(m.festivalLetter.icons) === "[object Array]"
+              ? m.festivalLetter.icons.filter(function (s) { return typeof s === "string" && s; }).map(function (s) { return s.slice(0, 8); }).slice(0, 3)
+              : [];
+            if (flNames.length) out.festivalLetter = { names: flNames, icons: flIcons };
+          }
           return out;
         }
         if (savedData) {
@@ -2159,12 +2183,31 @@
               if (typeof savedData.ctxToggles[k] === "boolean") ctxToggles[k] = savedData.ctxToggles[k];
             });
           }
+          festivalLettersDone = festivalSanitizeDone(savedData.festivalLettersDone);
+          firstChatAt = festivalSanitizeFirstChat(savedData.firstChatAt);
         }
         if (!chatProfiles.length) {
           /* 完全冇存檔嗰陣，都要保證至少有一組 */
           chatProfiles = [chatBlankProfile("预设 1")];
           activeChatProfileId = chatProfiles[0].id;
         }
+        /* 首次聊天時間：舊存檔冇 firstChatAt 嗰陣，由現存記錄最早一條 ts 推算。
+           記錄上限 200 條，傾得多嘅粉絲最早嗰條可能已經被擠走；冇 ts 嘅舊訊息
+           亦推算唔到——呢啲情況標 approx，周年信唔會將日期講死。推算到就存低，
+           之後就算記錄再擠走舊訊息，周年日子都唔會漂移。 */
+        Object.keys(chatHistories).forEach(function (pid) {
+          var hist = chatHistories[pid] || [];
+          if (!hist.length) return;
+          var earliest = null;
+          hist.forEach(function (m) {
+            if (m && typeof m.ts === "number" && isFinite(m.ts) && (earliest === null || m.ts < earliest)) earliest = m.ts;
+          });
+          if (earliest !== null && (!firstChatAt[pid] || earliest < firstChatAt[pid].ts)) {
+            firstChatAt[pid] = { ts: earliest, approx: hist.length >= 200 };
+          } else if (earliest === null && !firstChatAt[pid]) {
+            firstChatAt[pid] = { ts: Date.now(), approx: true };
+          }
+        });
         if (!chatHistories[activePersonaId]) chatHistories[activePersonaId] = [];
         var chatHistory = chatHistories[activePersonaId];
         function storagePayload() {
@@ -2176,7 +2219,7 @@
             chatSettings: chatSettings, chatHistories: chatHistories, customPersonas: customPersonas, copiedPersonas: copiedPersonas, activePersonaId: activePersonaId,
             personaOverrides: personaOverrides, avatarOverrides: avatarOverrides,
             chatProfiles: chatProfiles, activeChatProfileId: activeChatProfileId, chatBgId: chatBgId,
-            voiceSettings: voiceSettings, ctxToggles: ctxToggles,
+            voiceSettings: voiceSettings, ctxToggles: ctxToggles, festivalLettersDone: festivalLettersDone, firstChatAt: firstChatAt,
             cardMode: cardMode, storyCustomPersonas: storyCustomPersonas, storyActiveCharId: storyActiveCharId,
             storySyncedFromCompanionId: storySyncedFromCompanionId, storyHistories: storyHistories,
             storySetups: storySetups, storyPersonaOverrides: storyPersonaOverrides
@@ -4387,6 +4430,17 @@
                 if (typeof d.ctxToggles[k] === "boolean") ctxToggles[k] = d.ctxToggles[k];
               });
             }
+            /* 節日信觸發記錄跟備份走：搬過去唔會喺同一個節日重收一封；
+               舊備份冇呢欄就留返而家嗰份，唔蓋走。 */
+            if (d.festivalLettersDone && typeof d.festivalLettersDone === "object") {
+              festivalLettersDone = festivalSanitizeDone(d.festivalLettersDone);
+            }
+            if (d.firstChatAt && typeof d.firstChatAt === "object") {
+              var importedFirst = festivalSanitizeFirstChat(d.firstChatAt);
+              Object.keys(importedFirst).forEach(function (pid) {
+                if (!firstChatAt[pid] || importedFirst[pid].ts < firstChatAt[pid].ts) firstChatAt[pid] = importedFirst[pid];
+              });
+            }
             /* 聊天背景跟備份走：合法預設 id 就恢復並即刻套用；custom 就試下
                由背景圖庫讀返張圖，讀到先用，讀唔到就退返 default。
                （chatProfiles／activeChatProfileId 同對話記錄一樣，導入唔覆蓋。） */
@@ -5897,7 +5951,15 @@
           $("chatEmpty").style.display = chatHistory.length ? "none" : "block";
           chatHistory.forEach(function (m, idx) {
             var d = document.createElement("div");
-            d.className = "chat-msg " + (m.role === "user" ? "me" : "him");
+            var isFestivalLetter = !!(m.role !== "user" && m.festivalLetter && m.festivalLetter.names && m.festivalLetter.names.length);
+            d.className = "chat-msg " + (m.role === "user" ? "me" : "him") + (isFestivalLetter ? " festival-letter" : "");
+            if (isFestivalLetter) {
+              var flTitle = document.createElement("span");
+              flTitle.className = "festival-letter-title";
+              var flIcon = (m.festivalLetter.icons && m.festivalLetter.icons[0]) ? m.festivalLetter.icons[0] + " " : "✉️ ";
+              flTitle.textContent = flIcon + m.festivalLetter.names.join(" · ") + "信";
+              d.appendChild(flTitle);
+            }
             if (m.images && m.images.length) {
               m.images.forEach(function (src) {
                 var im = document.createElement("img");
@@ -6087,8 +6149,9 @@
               if (typeof pov === "string" && pov) body.persona = pov;
             } catch (e) {}
           }
+          if (opts && opts.festivalLetter) body.festivalLetter = opts.festivalLetter;
           var mcp = chatEnabledMcpServers();
-          if (mcp.length && !(opts && opts.noMcp)) body.mcpServers = mcp;
+          if (mcp.length && !(opts && opts.noMcp) && !(opts && opts.festivalLetter)) body.mcpServers = mcp;
           if (confirmations && confirmations.length) body.confirmations = confirmations;
           return fetch(CHAT_API_BASE + "/chat", {
             method: "POST",
@@ -6889,6 +6952,184 @@
           });
         });
 
+        /* ---------- 節日信 ----------
+           節日窗口內（前夕／當日／遲到一日，視乎節日）第一次喺陪伴版發訊息，
+           嗰次回覆會變成一封按兩人聊天記憶現寫嘅節日信，每位陪伴者每個
+           節日只收一封。清明、中元等祭祀／鬼節唔入清單，永遠唔觸發。
+           農曆日期 2025–2036 用寫死嘅對照表（已逐年核對），之後年份用
+           瀏覽器內置中國曆推算，推算唔到就唔觸發嗰個農曆節日，唔估日期。 */
+        var FESTIVAL_DEFS = [
+          { id: "newyear", name: "元旦", icon: "🎆", fixed: "01-01" },
+          { id: "laba", name: "臘八", icon: "🥣", lunar: "laba" },
+          { id: "cny", name: "春節", eveName: "除夕", icon: "🧧", lunar: "cny", startOffset: -1 },
+          { id: "lantern", name: "元宵", icon: "🏮", lunar: "lantern" },
+          { id: "valentine", name: "情人節", icon: "💌", fixed: "02-14" },
+          { id: "womens", name: "婦女節", icon: "🌸", fixed: "03-08" },
+          { id: "dragon", name: "端午", icon: "🫔", lunar: "dragon" },
+          { id: "childrens", name: "兒童節", icon: "🎈", fixed: "06-01" },
+          { id: "qixi", name: "七夕", icon: "🌌", lunar: "qixi" },
+          { id: "midautumn", name: "中秋", icon: "🌕", lunar: "midautumn" },
+          { id: "chongyang", name: "重陽", icon: "🍂", lunar: "chongyang" },
+          { id: "dongzhi", name: "冬至", icon: "❄️", solar: "dongzhi" },
+          { id: "christmaseve", name: "平安夜", icon: "🎄", fixed: "12-24", lateOffset: 0 },
+          { id: "christmas", name: "聖誕", icon: "🎄", fixed: "12-25" }
+        ];
+        var FESTIVAL_LUNAR_TABLE = {
+          "2025": { laba: "01-07", cny: "01-29", lantern: "02-12", dragon: "05-31", qixi: "08-29", midautumn: "10-06", chongyang: "10-29", dongzhi: "12-21" },
+          "2026": { laba: "01-26", cny: "02-17", lantern: "03-03", dragon: "06-19", qixi: "08-19", midautumn: "09-25", chongyang: "10-18", dongzhi: "12-22" },
+          "2027": { laba: "01-15", cny: "02-07", lantern: "02-21", dragon: "06-09", qixi: "08-08", midautumn: "09-15", chongyang: "10-08", dongzhi: "12-22" },
+          "2028": { laba: "01-04", cny: "01-26", lantern: "02-09", dragon: "05-28", qixi: "08-26", midautumn: "10-03", chongyang: "10-26", dongzhi: "12-21" },
+          "2029": { laba: "01-22", cny: "02-13", lantern: "02-27", dragon: "06-16", qixi: "08-16", midautumn: "09-22", chongyang: "10-16", dongzhi: "12-21" },
+          "2030": { laba: "01-11", cny: "02-02", lantern: "02-16", dragon: "06-05", qixi: "08-05", midautumn: "09-12", chongyang: "10-05", dongzhi: "12-22" },
+          "2031": { laba: "01-01", cny: "01-23", lantern: "02-06", dragon: "06-24", qixi: "08-24", midautumn: "10-01", chongyang: "10-24", dongzhi: "12-22" },
+          "2032": { laba: "01-20", cny: "02-11", lantern: "02-25", dragon: "06-12", qixi: "08-12", midautumn: "09-19", chongyang: "10-12", dongzhi: "12-21" },
+          "2033": { laba: "01-08", cny: "01-31", lantern: "02-14", dragon: "06-01", qixi: "08-01", midautumn: "09-08", chongyang: "10-01", dongzhi: "12-21" },
+          "2034": { laba: "01-27", cny: "02-19", lantern: "03-05", dragon: "06-20", qixi: "08-20", midautumn: "09-27", chongyang: "10-20", dongzhi: "12-22" },
+          "2035": { laba: "01-16", cny: "02-08", lantern: "02-22", dragon: "06-10", qixi: "08-10", midautumn: "09-16", chongyang: "10-09", dongzhi: "12-22" },
+          "2036": { laba: "01-05", cny: "01-28", lantern: "02-11", dragon: "05-30", qixi: "08-28", midautumn: "10-04", chongyang: "10-27", dongzhi: "12-21" }
+        };
+        var FESTIVAL_LUNAR_TARGET = { laba: "12-8", cny: "1-1", lantern: "1-15", dragon: "5-5", qixi: "7-7", midautumn: "8-15", chongyang: "9-9" };
+        var festivalDateCache = {};
+        function festivalSanitizeDone(raw) {
+          var out = {};
+          if (!raw || typeof raw !== "object") return out;
+          Object.keys(raw).slice(0, 200).forEach(function (pid) {
+            var rec = raw[pid];
+            if (typeof pid !== "string" || !pid || pid.length > 80 || !rec || typeof rec !== "object") return;
+            var clean = {};
+            Object.keys(rec).slice(0, 200).forEach(function (k) {
+              if (/^\d{4}-[a-z]+$/.test(k) && rec[k] === true) clean[k] = true;
+            });
+            if (Object.keys(clean).length) out[pid] = clean;
+          });
+          return out;
+        }
+        function festivalSanitizeFirstChat(raw) {
+          var out = {};
+          if (!raw || typeof raw !== "object") return out;
+          Object.keys(raw).slice(0, 200).forEach(function (pid) {
+            var rec = raw[pid];
+            if (typeof pid !== "string" || !pid || pid.length > 80 || !rec || typeof rec !== "object") return;
+            if (typeof rec.ts !== "number" || !isFinite(rec.ts) || rec.ts <= 0) return;
+            out[pid] = { ts: rec.ts, approx: rec.approx === true };
+          });
+          return out;
+        }
+        function festivalBaseDate(def, year) {
+          var md = null;
+          if (def.fixed) md = def.fixed;
+          else if (def.lunar || def.solar) {
+            var row = FESTIVAL_LUNAR_TABLE[String(year)];
+            if (row) md = row[def.lunar || def.solar] || null;
+            else if (def.solar) md = "12-21";
+            else {
+              var cacheKey = def.id + "-" + year;
+              if (festivalDateCache[cacheKey]) return festivalDateCache[cacheKey];
+              try {
+                var fmt = new Intl.DateTimeFormat("zh-u-ca-chinese", { month: "numeric", day: "numeric" });
+                var target = FESTIVAL_LUNAR_TARGET[def.lunar];
+                for (var t = new Date(year, 0, 1, 12); t.getFullYear() === year; t.setDate(t.getDate() + 1)) {
+                  if (fmt.format(t) === target) { md = pad2(t.getMonth() + 1) + "-" + pad2(t.getDate()); break; }
+                }
+              } catch (e) { md = null; }
+              if (!md) return null;
+              var found = { y: year, m: Number(md.slice(0, 2)), d: Number(md.slice(3, 5)) };
+              festivalDateCache[cacheKey] = found;
+              return found;
+            }
+          }
+          if (!md) return null;
+          return { y: year, m: Number(md.slice(0, 2)), d: Number(md.slice(3, 5)) };
+        }
+        function festivalEventsForDate(today) {
+          var events = [];
+          var ty = today.getFullYear(), tm = today.getMonth() + 1, td = today.getDate();
+          var todayUtc = Date.UTC(ty, tm - 1, td);
+          FESTIVAL_DEFS.forEach(function (def) {
+            [ty - 1, ty, ty + 1].forEach(function (year) {
+              var base = festivalBaseDate(def, year);
+              if (!base) return;
+              var diff = Math.round((todayUtc - Date.UTC(base.y, base.m - 1, base.d)) / 86400000);
+              var start = (typeof def.startOffset === "number") ? def.startOffset : 0;
+              var late = (typeof def.lateOffset === "number") ? def.lateOffset : 1;
+              if (diff < start || diff > late) return;
+              var phase = diff < 0 ? "eve" : (diff > 0 ? "late" : "day");
+              events.push({
+                id: def.id,
+                phase: phase,
+                key: year + "-" + def.id,
+                name: (phase === "eve" && def.eveName) ? def.eveName : def.name,
+                icon: def.icon
+              });
+            });
+          });
+          return events;
+        }
+        function festivalPendingFor(personaId, today) {
+          var done = festivalLettersDone[personaId] || {};
+          var now = today || new Date();
+          var events = festivalEventsForDate(now);
+          /* 周年信：首次聊天嗰日嘅周年（滿一年起），當日或遲到一日觸發；
+             2 月 29 日首次聊天嗰啲，非閏年用 2 月 28 日。撞正節日就合併一封。 */
+          var first = firstChatAt[personaId];
+          if (first && typeof first.ts === "number") {
+            var f = new Date(first.ts);
+            var years = now.getFullYear() - f.getFullYear();
+            if (years >= 1) {
+              var annDay = f.getDate();
+              if (f.getMonth() === 1 && annDay === 29 && new Date(now.getFullYear(), 1, 29).getMonth() !== 1) annDay = 28;
+              var annUtc = Date.UTC(now.getFullYear(), f.getMonth(), annDay);
+              var todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+              var diff = Math.round((todayUtc - annUtc) / 86400000);
+              if (diff === 0 || diff === 1) {
+                events.push({
+                  id: "anniversary",
+                  phase: diff > 0 ? "late" : "day",
+                  key: now.getFullYear() + "-anniversary",
+                  name: "周年",
+                  icon: "💌",
+                  years: years,
+                  firstDate: f.getFullYear() + "-" + pad2(f.getMonth() + 1) + "-" + pad2(f.getDate()),
+                  approx: first.approx === true
+                });
+              }
+            }
+          }
+          return events.filter(function (ev) { return !done[ev.key]; });
+        }
+        function festivalMarkDone(personaId, events) {
+          if (!festivalLettersDone[personaId]) festivalLettersDone[personaId] = {};
+          events.forEach(function (ev) { festivalLettersDone[personaId][ev.key] = true; });
+        }
+        /* 記憶節選：最近 19 條已經喺正常上下文入面，呢度抽更早嗰啲，
+           最多 48 條均勻抽樣，每條截 190 字，總長封頂，唔好成段記錄掟過去。 */
+        function festivalMemoryText(priorHistory, personaName) {
+          var older = priorHistory.length > 19 ? priorHistory.slice(0, priorHistory.length - 19) : [];
+          older = older.filter(function (m) { return m && typeof m.content === "string" && m.content.trim(); });
+          if (!older.length) return "";
+          var picked = older;
+          if (older.length > 48) {
+            picked = [];
+            for (var i = 0; i < 48; i++) picked.push(older[Math.round(i * (older.length - 1) / 47)]);
+          }
+          var lines = [];
+          var total = 0;
+          for (var j = 0; j < picked.length; j++) {
+            var m = picked[j];
+            var who = m.role === "user" ? "對方" : (personaName || "陪伴者");
+            var when = "";
+            if (typeof m.ts === "number" && isFinite(m.ts)) {
+              var dt = new Date(m.ts);
+              when = dt.getFullYear() + "-" + pad2(dt.getMonth() + 1) + "-" + pad2(dt.getDate()) + " ";
+            }
+            var line = when + who + "：" + m.content.trim().replace(/\s+/g, " ").slice(0, 190);
+            if (total + line.length > 10000) break;
+            lines.push(line);
+            total += line.length + 1;
+          }
+          return lines.join("\n");
+        }
+
         /* 發送 */
         function chatSetSending(on) {
           chatSending = on;
@@ -6944,6 +7185,29 @@
             chatStatus("呢次要發嘅對話入面有圖片，但你而家用緊 Claude 官方接口，佢唔支援圖片。圖片要走 OpenAI 兼容接口：DeepSeek、ChatGPT 或者中轉站。轉返嗰啲設定，或者清咗帶圖片嗰段對話再試。");
             return;
           }
+          /* 節日信：窗口內第一次發訊息先觸發，確認卡嗰條路唔觸發，
+             免得封信食咗待確認嘅工具操作。生成失敗唔標記，下次再試。 */
+          var sendingPersonaId = activePersonaId;
+          if (!firstChatAt[sendingPersonaId]) {
+            firstChatAt[sendingPersonaId] = { ts: newMsg.ts, approx: chatHistory.length > 0 };
+          }
+          var festivalEvents = [];
+          var festivalPayload = null;
+          if (!confirmations) {
+            try { festivalEvents = festivalPendingFor(sendingPersonaId, new Date()); } catch (eFest) { festivalEvents = []; }
+          }
+          if (festivalEvents.length) {
+            var festivalPersona = currentPersona();
+            festivalPayload = {
+              festivals: festivalEvents.map(function (ev) {
+                var out = { id: ev.id, phase: ev.phase };
+                if (ev.id === "anniversary") { out.years = ev.years; out.firstDate = ev.firstDate; out.approx = ev.approx; }
+                return out;
+              }),
+              personaName: festivalPersona.name || "",
+              memoryText: festivalMemoryText(chatHistory, festivalPersona.name || "")
+            };
+          }
           chatReplyExtras = null;
           chatHistory.push(newMsg);
           if (chatHistory.length > 200) chatHistory = chatHistory.slice(chatHistory.length - 200);
@@ -6957,6 +7221,7 @@
           renderChat();
           storageSave();
           chatSetSending(true);
+          if (festivalPayload) $("chatPending").textContent = "寫緊封信，唔好催。";
           /* 填咗城市就先查天氣（30 分鐘內有緩存就唔使再查），查到就將實況
              做一條 system 訊息掟喺發出去嗰串嘅最前面；查唔到／接口出事，
              weatherSystemText 回 null，照用原本嘅對話發，絕不阻塞发送。 */
@@ -6968,13 +7233,31 @@
             if (wxText) sysParts.push(wxText);
             ctxLines.forEach(function (l) { sysParts.push(l); });
             var context = sysParts.length ? [{ role: "system", content: sysParts.join("\n") }].concat(baseContext) : baseContext;
-            return chatPostChat(context, confirmations);
+            var postOnce = function () {
+              return chatPostChat(context, confirmations, festivalPayload ? { festivalLetter: festivalPayload, noMcp: true } : null);
+            };
+            return postOnce().then(function (r) {
+              /* 節日信撞正上游回空內容就自動再試一次，唔好要粉絲自己重發先收到信 */
+              if (festivalPayload && !r.reply && r.errText === "上游没有返回内容") return postOnce();
+              return r;
+            });
           }).then(function (r) {
             chatSetSending(false);
+            $("chatPending").textContent = "諗緊，唔好催。";
             if (r.reply) {
-              chatHistory.push({ role: "assistant", content: r.reply, ts: Date.now() });
-              if (chatHistory.length > 200) chatHistory = chatHistory.slice(chatHistory.length - 200);
-              chatHistories[activePersonaId] = chatHistory;
+              var replyMsg = { role: "assistant", content: r.reply, ts: Date.now() };
+              if (festivalEvents.length) {
+                replyMsg.festivalLetter = {
+                  names: festivalEvents.map(function (ev) { return ev.name; }),
+                  icons: festivalEvents.map(function (ev) { return ev.icon; })
+                };
+                festivalMarkDone(sendingPersonaId, festivalEvents);
+              }
+              var sendingHistory = chatHistories[sendingPersonaId] || chatHistory;
+              sendingHistory.push(replyMsg);
+              if (sendingHistory.length > 200) sendingHistory = sendingHistory.slice(sendingHistory.length - 200);
+              chatHistories[sendingPersonaId] = sendingHistory;
+              if (activePersonaId === sendingPersonaId) chatHistory = sendingHistory;
               /* 接口帶返嘅 MCP 錯誤同待確認卡，掛喺呢條回覆下面；新嘅會換走舊嘅 */
               var extras = null;
               if (r.mcpErrors && r.mcpErrors.length) extras = { errors: r.mcpErrors, confirm: null, confirmState: "" };
@@ -6983,7 +7266,7 @@
                 extras.confirm = r.pendingConfirmation;
                 extras.confirmState = "pending";
               }
-              chatReplyExtras = extras;
+              chatReplyExtras = (activePersonaId === sendingPersonaId) ? extras : null;
               renderChat();
               storageSave();
               return;
@@ -6992,6 +7275,7 @@
             chatShowErrDetail(r.errText);
           }).catch(function () {
             chatSetSending(false);
+            $("chatPending").textContent = "諗緊，唔好催。";
             chatStatus(chatNetworkFailLine() + chatT("唔關你事——你嗰句我收好咗喺上面，轉頭再發過。", "你剛才那句已留在上面，稍後可再發一次。"));
           });
         }
@@ -8498,6 +8782,8 @@
           customPersonas = customPersonas.filter(function (p) { return p.id !== id; });
           copiedPersonas = copiedPersonas.filter(function (p) { return p.id !== id; });
           delete chatHistories[id];
+          delete festivalLettersDone[id];
+          delete firstChatAt[id];
           delete storyHistories[id];
           delete storySetups[id];
           delete personaOverrides[id];
