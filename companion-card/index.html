@@ -553,6 +553,23 @@
         letter-spacing: 0.35em; text-indent: 0.35em; color: #a06a1c;
         padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px dashed #e3c98f;
       }
+      .gift-box { margin-top: 10px; width: min(340px, 92%); border-radius: 14px; overflow: hidden; background: #1d1712; color: #f3e9d7; cursor: pointer; box-shadow: 0 6px 22px rgba(60, 40, 10, 0.28); font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif; }
+      .gift-stage { position: relative; aspect-ratio: 1 / 1; background: radial-gradient(circle at 50% 38%, #4a3a28 0%, #241b12 62%, #171008 100%); overflow: hidden; }
+      .gift-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(18px) brightness(0.5); transform: scale(1.1); transition: filter 1.2s ease, transform 1.2s ease; }
+      .gift-box.open .gift-stage img { filter: blur(0) brightness(1); transform: scale(1); }
+      .gift-lid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(180deg, rgba(20, 12, 4, 0.25), rgba(20, 12, 4, 0.55)); transition: opacity 0.9s ease; pointer-events: none; }
+      .gift-box.open .gift-lid { opacity: 0; }
+      .gift-lid .gift-lid-icon { font-size: 2rem; }
+      .gift-lid .gift-lid-text { letter-spacing: 0.5em; text-indent: 0.5em; font-size: 0.9rem; color: #f0dcb8; }
+      .gift-meta { padding: 12px 16px 14px; }
+      .gift-meta .gift-name { font-size: 1.02rem; font-weight: 700; color: #f6e7c8; }
+      .gift-meta .gift-occasion { font-size: 0.78rem; color: #c9ae7e; margin-top: 2px; }
+      .gift-meta .gift-card { margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(227, 201, 143, 0.45); opacity: 0; transform: translateY(6px); transition: opacity 0.9s ease 0.25s, transform 0.9s ease 0.25s; }
+      .gift-box.open .gift-meta .gift-card { opacity: 1; transform: none; }
+      .gift-meta .gift-card-title { font-size: 0.98rem; line-height: 1.65; }
+      .gift-meta .gift-card-sub { font-size: 0.84rem; line-height: 1.6; color: #d9c49a; margin-top: 4px; }
+      .gift-meta .gift-note { font-size: 0.8rem; line-height: 1.6; color: #bfa87f; margin-top: 8px; }
+      .gift-meta .gift-sign { text-align: right; font-size: 0.92rem; color: #f0dcb8; margin-top: 8px; }
       .chat-msg .chat-text { display: block; }
       .chat-text em { font-style: italic; }
       .chat-text strong { font-weight: 700; }
@@ -938,6 +955,9 @@
             </select>
             <label class="flabel" for="chatModelManual">手動輸入模型名（呢格有字，就用呢格嗰個）</label>
             <input type="text" id="chatModelManual" placeholder="例如：deepseek-chat" aria-label="手動輸入模型名" />
+            <label class="flabel" for="chatGiftImageModel">禮盒生圖模型（選填，填咗先即場生成）</label>
+            <input type="text" id="chatGiftImageModel" placeholder="例如：gpt-image-1、gemini-2.5-flash-image" aria-label="禮盒生圖模型" />
+            <p class="hint">傾計入面真係送禮／求婚嗰陣，會彈一隻禮盒出嚟。填咗呢格，就用你自己嘅 API 即場生成嗰隻禮盒嘅相，每次唔同款——講明先，咁會用你嘅生圖額度。唔填都唔緊要，禮盒照彈，改用卡入面預先整好嘅圖庫。DeepSeek 同 Claude 官方冇生圖，嗰兩邊唔使填。</p>
 
             <hr class="divider" />
             <h3 class="subhead">MCP 工具</h3>
@@ -1910,7 +1930,7 @@
         /* ---------- AI 聊天狀態（設定 + 對話記錄） ----------
            同其他記錄一樣存入呢份 localStorage 存檔；但備份導出嗰陣會剔走
            API 鎖匙同成段對話，導入亦唔會覆蓋返部機現有嘅聊天設定。 */
-        var chatSettings = { preset: "deepseek", provider: "openai", baseUrl: "https://api.deepseek.com", apiKey: "", model: "", modelManual: "", city: "", mcpServers: [] };
+        var chatSettings = { preset: "deepseek", provider: "openai", baseUrl: "https://api.deepseek.com", apiKey: "", model: "", modelManual: "", giftImageModel: "", city: "", mcpServers: [] };
         /* 聲音設定（全局共用，唔入多組 AI 設定）：voiceBlankSettings 喺下面
            聲音區定義，函數聲明會提升，呢度直接用得。 */
         var voiceSettings = voiceBlankSettings();
@@ -1943,6 +1963,7 @@
         var chatHistories = {}; // { personaId: [{role:"user"|"assistant", content:"..."}] }
         var festivalLettersDone = {}; // 節日信已觸發記錄 { personaId: { "2026-christmas": true } }，每位陪伴者每個節日只收一封
         var firstChatAt = {}; // 每位陪伴者首次聊天時間 { personaId: { ts, approx } }，周年信靠佢；approx=按現存最早記錄推算
+        var giftUsedImages = {}; // 禮盒圖庫已用記錄 { personaId: [imageId] }，同一位送禮唔重複用同一張圖庫圖
         /* 劇情版狀態：一次只顯示一個版本。char 沿用陪伴版人設（陪伴版揀邊個，
            入劇情版就自動跟邊個）；劇情版自加嘅人設只存喺呢度，唔返陪伴版；
            user 人設同世界觀只喺劇情版用；劇情對話同陪伴版對話分開存。 */
@@ -1973,12 +1994,12 @@
           return "cp" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
         }
         function chatBlankProfile(name) {
-          return { id: chatNewProfileId(), name: name, preset: "deepseek", provider: "openai", baseUrl: "https://api.deepseek.com", apiKey: "", model: "", modelManual: "" };
+          return { id: chatNewProfileId(), name: name, preset: "deepseek", provider: "openai", baseUrl: "https://api.deepseek.com", apiKey: "", model: "", modelManual: "", giftImageModel: "" };
         }
         function chatSanitizeProfile(p) {
           if (!p || typeof p.id !== "string" || typeof p.name !== "string") return null;
           var out = { id: p.id, name: p.name };
-          ["preset", "provider", "baseUrl", "apiKey", "model", "modelManual"].forEach(function (k) {
+          ["preset", "provider", "baseUrl", "apiKey", "model", "modelManual", "giftImageModel"].forEach(function (k) {
             out[k] = typeof p[k] === "string" ? p[k] : "";
           });
           return out;
@@ -2009,11 +2030,20 @@
               : [];
             if (flNames.length) out.festivalLetter = { names: flNames, icons: flIcons };
           }
+          if (m.gift && typeof m.gift === "object" && typeof m.gift.itemType === "string") {
+            var g = { itemType: m.gift.itemType.slice(0, 20) };
+            ["itemName", "occasion", "cardTitle", "cardSub", "note", "design", "giver", "imageId", "styleKey"].forEach(function (k) {
+              if (typeof m.gift[k] === "string" && m.gift[k]) g[k] = m.gift[k].slice(0, k === "design" ? 600 : 200);
+            });
+            if (typeof m.gift.image === "string" && m.gift.image.indexOf("data:image/") === 0 && m.gift.image.length <= 450000) g.image = m.gift.image;
+            g.opened = m.gift.opened === true;
+            out.gift = g;
+          }
           return out;
         }
         if (savedData) {
           if (savedData.chatSettings && typeof savedData.chatSettings === "object") {
-            ["preset", "provider", "baseUrl", "apiKey", "model", "modelManual", "city"].forEach(function (k) {
+            ["preset", "provider", "baseUrl", "apiKey", "model", "modelManual", "giftImageModel", "city"].forEach(function (k) {
               if (typeof savedData.chatSettings[k] === "string") chatSettings[k] = savedData.chatSettings[k];
             });
             /* MCP 服務清單（名字／地址／Token／啟用狀態）跟聊天設定一齊存；
@@ -2185,6 +2215,7 @@
           }
           festivalLettersDone = festivalSanitizeDone(savedData.festivalLettersDone);
           firstChatAt = festivalSanitizeFirstChat(savedData.firstChatAt);
+          giftUsedImages = giftSanitizeUsedImages(savedData.giftUsedImages);
         }
         if (!chatProfiles.length) {
           /* 完全冇存檔嗰陣，都要保證至少有一組 */
@@ -2219,7 +2250,7 @@
             chatSettings: chatSettings, chatHistories: chatHistories, customPersonas: customPersonas, copiedPersonas: copiedPersonas, activePersonaId: activePersonaId,
             personaOverrides: personaOverrides, avatarOverrides: avatarOverrides,
             chatProfiles: chatProfiles, activeChatProfileId: activeChatProfileId, chatBgId: chatBgId,
-            voiceSettings: voiceSettings, ctxToggles: ctxToggles, festivalLettersDone: festivalLettersDone, firstChatAt: firstChatAt,
+            voiceSettings: voiceSettings, ctxToggles: ctxToggles, festivalLettersDone: festivalLettersDone, firstChatAt: firstChatAt, giftUsedImages: giftUsedImages,
             cardMode: cardMode, storyCustomPersonas: storyCustomPersonas, storyActiveCharId: storyActiveCharId,
             storySyncedFromCompanionId: storySyncedFromCompanionId, storyHistories: storyHistories,
             storySetups: storySetups, storyPersonaOverrides: storyPersonaOverrides
@@ -4077,6 +4108,7 @@
             }).map(function (m) {
               var c = chatSanitizeHistoryMsg(m);
               var hadImages = Object.prototype.toString.call(c.images) === "[object Array]" && c.images.length > 0;
+              if (c.gift && c.gift.image) delete c.gift.image;
               if (hadImages) {
                 delete c.images;
                 c.imagesStripped = true;
@@ -4152,7 +4184,7 @@
             data.storyHistories = backupTextOnlyHistories(data.storyHistories);
             if (data.chatSettings && typeof data.chatSettings === "object") {
               var csCopy = {};
-              ["preset", "provider", "baseUrl", "model", "modelManual", "city"].forEach(function (k) {
+              ["preset", "provider", "baseUrl", "model", "modelManual", "giftImageModel", "city"].forEach(function (k) {
                 if (typeof data.chatSettings[k] === "string") csCopy[k] = data.chatSettings[k];
               });
               data.chatSettings = csCopy;
@@ -4395,7 +4427,7 @@
             }
             /* 聊天設定：只還原唔係秘密嗰啲欄位，鎖匙同 MCP 清單留返而家嗰啲 */
             if (d.chatSettings && typeof d.chatSettings === "object") {
-              ["preset", "provider", "baseUrl", "model", "modelManual", "city"].forEach(function (k) {
+              ["preset", "provider", "baseUrl", "model", "modelManual", "giftImageModel", "city"].forEach(function (k) {
                 if (typeof d.chatSettings[k] === "string") chatSettings[k] = d.chatSettings[k];
               });
             }
@@ -4434,6 +4466,9 @@
                舊備份冇呢欄就留返而家嗰份，唔蓋走。 */
             if (d.festivalLettersDone && typeof d.festivalLettersDone === "object") {
               festivalLettersDone = festivalSanitizeDone(d.festivalLettersDone);
+            }
+            if (d.giftUsedImages && typeof d.giftUsedImages === "object") {
+              giftUsedImages = giftSanitizeUsedImages(d.giftUsedImages);
             }
             if (d.firstChatAt && typeof d.firstChatAt === "object") {
               var importedFirst = festivalSanitizeFirstChat(d.firstChatAt);
@@ -4908,6 +4943,8 @@
           chatSettings.baseUrl = $("chatBaseUrl").value.trim();
           chatSettings.apiKey = $("chatApiKey").value.trim();
           chatSettings.modelManual = $("chatModelManual").value.trim();
+          var giftModelEl = $("chatGiftImageModel");
+          chatSettings.giftImageModel = giftModelEl ? giftModelEl.value.trim() : (chatSettings.giftImageModel || "");
           chatSettings.model = chatEffectiveModel();
           var cityEl = $("chatCity");
           chatSettings.city = cityEl ? cityEl.value.trim() : (chatSettings.city || "");
@@ -4919,6 +4956,8 @@
           $("chatBaseUrl").value = chatSettings.baseUrl || CHAT_PRESETS[presetKey].baseUrl || "";
           $("chatApiKey").value = chatSettings.apiKey || "";
           $("chatModelManual").value = chatSettings.modelManual || "";
+          var giftModelFillEl = $("chatGiftImageModel");
+          if (giftModelFillEl) giftModelFillEl.value = chatSettings.giftImageModel || "";
           var cityFillEl = $("chatCity");
           if (cityFillEl) cityFillEl.value = chatSettings.city || "";
           var sel = $("chatModelSelect");
@@ -4953,7 +4992,7 @@
           try {
             var p = chatActiveProfile();
             if (!p) return;
-            ["preset", "provider", "baseUrl", "apiKey", "model", "modelManual"].forEach(function (k) { p[k] = chatSettings[k] || ""; });
+            ["preset", "provider", "baseUrl", "apiKey", "model", "modelManual", "giftImageModel"].forEach(function (k) { p[k] = chatSettings[k] || ""; });
             var nameEl = $("chatProfileName");
             var nm = nameEl ? nameEl.value.trim() : "";
             p.name = nm || chatProfileAutoName(p);
@@ -4963,7 +5002,7 @@
         function chatApplyProfile(p) {
           if (!p) return;
           activeChatProfileId = p.id;
-          ["preset", "provider", "baseUrl", "apiKey", "model", "modelManual"].forEach(function (k) { chatSettings[k] = p[k] || ""; });
+          ["preset", "provider", "baseUrl", "apiKey", "model", "modelManual", "giftImageModel"].forEach(function (k) { chatSettings[k] = p[k] || ""; });
           chatFillUIFromSettings();
           updateBaseUrlHint();
           var nameEl = $("chatProfileName");
@@ -5048,7 +5087,7 @@
               id: chatNewProfileId(), name: candidate,
               preset: chatSettings.preset || "deepseek", provider: chatSettings.provider || "openai",
               baseUrl: chatSettings.baseUrl || "", apiKey: chatSettings.apiKey || "",
-              model: chatSettings.model || "", modelManual: chatSettings.modelManual || ""
+              model: chatSettings.model || "", modelManual: chatSettings.modelManual || "", giftImageModel: chatSettings.giftImageModel || ""
             };
             chatProfiles.push(np);
             chatApplyProfile(np);
@@ -6001,6 +6040,7 @@
             tx.className = "chat-text";
             chatAppendFormatted(tx, chatStripFences(m.content));
             d.appendChild(tx);
+            if (m.role !== "user" && m.gift) d.appendChild(giftBuildElement(m, activePersonaId, renderChat));
             if (typeof m.ts === "number" && isFinite(m.ts)) {
               var tm = document.createElement("span");
               tm.className = "chat-time";
@@ -6637,7 +6677,7 @@
           renderChatProfileList();
           updateBaseUrlHint();
         });
-        ["chatBaseUrl", "chatApiKey", "chatModelManual"].forEach(function (id) {
+        ["chatBaseUrl", "chatApiKey", "chatModelManual", "chatGiftImageModel"].forEach(function (id) {
           var elc = $(id);
           if (elc) elc.addEventListener("change", function () { chatReadSettingsFromUI(); chatSyncSettingsToProfile(); storageSave(); renderChatProfileList(); });
         });
@@ -6952,6 +6992,225 @@
           });
         });
 
+        /* ---------- 贈禮禮盒（十二器） ----------
+           唔顯示預覽、冇面板入口：傾計／劇情真係走到贈禮或求婚嗰輪，
+           模型喺回覆末尾附 [[GIFT:{...}]] 標記，卡剥走標記，喺回覆下面
+           彈一隻閉合禮盒，輕觸先緩緩揭曉相、祝福卡同簽名。
+           圖：粉絲填咗生圖模型就用佢自己 API 即場生成（每次按 char 性格
+           審美唔同款）；冇填或生成失敗就用內置圖庫（每位 c 一套審美池，
+           同一位唔重複用同一張）。圖庫相以 base64 文字檔放喺 gifts/ 下面，
+           用到先 fetch，唔拖慢開卡。 */
+        var GIFT_ITEM_TYPES = ["ring", "necklace", "bracelet", "earring", "brooch", "watch", "perfume", "antique", "jade", "hairpin", "seal", "custom"];
+        var GIFT_LIBRARY_INDEX = {"david": {"ring": ["david-ring-1", "david-ring-2"], "necklace": ["david-necklace-1"], "bracelet": ["david-bracelet-1", "david-bracelet-2"], "earring": ["david-earring-1"], "brooch": ["david-brooch-1"], "watch": ["david-watch-1", "david-watch-2"], "perfume": ["david-perfume-1"], "antique": ["david-antique-1"], "jade": ["david-jade-1"], "hairpin": ["david-hairpin-1"], "seal": ["david-seal-1"], "custom": ["david-custom-1"]}, "xiaoshu": {"ring": ["xiaoshu-ring-1", "xiaoshu-ring-2", "xiaoshu-ring-3", "xiaoshu-ring-4"], "necklace": ["xiaoshu-necklace-1"], "bracelet": ["xiaoshu-bracelet-1"], "earring": ["xiaoshu-earring-1", "xiaoshu-earring-2"], "brooch": ["xiaoshu-brooch-1"], "watch": ["xiaoshu-watch-1", "xiaoshu-watch-2"], "perfume": ["xiaoshu-perfume-1"], "antique": ["xiaoshu-antique-1"], "jade": ["xiaoshu-jade-1"], "hairpin": ["xiaoshu-hairpin-1"], "seal": ["xiaoshu-seal-1"], "custom": ["xiaoshu-custom-1"]}, "pg": {"ring": ["pg-ring-1", "pg-ring-2"], "necklace": ["pg-necklace-1", "pg-necklace-2"], "bracelet": ["pg-bracelet-1", "pg-bracelet-2"], "earring": ["pg-earring-1"], "brooch": ["pg-brooch-1"], "watch": ["pg-watch-1", "pg-watch-2"], "perfume": ["pg-perfume-1"], "antique": ["pg-antique-1"], "jade": ["pg-jade-1"], "hairpin": ["pg-hairpin-1"], "seal": ["pg-seal-1"], "custom": ["pg-custom-1"]}, "qingsong": {"ring": ["qingsong-ring-1", "qingsong-ring-2"], "necklace": ["qingsong-necklace-1"], "bracelet": ["qingsong-bracelet-1"], "earring": ["qingsong-earring-1"], "brooch": ["qingsong-brooch-1"], "watch": ["qingsong-watch-1", "qingsong-watch-2"], "perfume": ["qingsong-perfume-1"], "antique": ["qingsong-antique-1", "qingsong-antique-2"], "jade": ["qingsong-jade-1"], "hairpin": ["qingsong-hairpin-1"], "seal": ["qingsong-seal-1", "qingsong-seal-2"], "custom": ["qingsong-custom-1"]}, "mreasonchan": {"ring": ["mreasonchan-ring-1", "mreasonchan-ring-2"], "necklace": ["mreasonchan-necklace-1"], "bracelet": ["mreasonchan-bracelet-1", "mreasonchan-bracelet-2"], "earring": ["mreasonchan-earring-1"], "brooch": ["mreasonchan-brooch-1"], "watch": ["mreasonchan-watch-1", "mreasonchan-watch-2"], "perfume": ["mreasonchan-perfume-1"], "antique": ["mreasonchan-antique-1"], "jade": ["mreasonchan-jade-1"], "hairpin": ["mreasonchan-hairpin-1", "mreasonchan-hairpin-2"], "seal": ["mreasonchan-seal-1"], "custom": ["mreasonchan-custom-1"]}, "mreasonchan2": {"ring": ["mreasonchan2-ring-1", "mreasonchan2-ring-2"], "necklace": ["mreasonchan2-necklace-1"], "bracelet": ["mreasonchan2-bracelet-1"], "earring": ["mreasonchan2-earring-1"], "brooch": ["mreasonchan2-brooch-1", "mreasonchan2-brooch-2"], "watch": ["mreasonchan2-watch-1", "mreasonchan2-watch-2"], "perfume": ["mreasonchan2-perfume-1", "mreasonchan2-perfume-2"], "antique": ["mreasonchan2-antique-1"], "jade": ["mreasonchan2-jade-1"], "hairpin": ["mreasonchan2-hairpin-1"], "seal": ["mreasonchan2-seal-1"], "custom": ["mreasonchan2-custom-1"]}};
+        var giftImageCache = {};
+        var giftImageLoading = {};
+        function giftSanitizeUsedImages(raw) {
+          var out = {};
+          if (!raw || typeof raw !== "object") return out;
+          Object.keys(raw).slice(0, 200).forEach(function (pid) {
+            var arr = raw[pid];
+            if (typeof pid !== "string" || !pid || pid.length > 80) return;
+            if (Object.prototype.toString.call(arr) !== "[object Array]") return;
+            var clean = arr.filter(function (x) { return typeof x === "string" && /^[a-z0-9-]+$/.test(x); }).slice(-200);
+            if (clean.length) out[pid] = clean;
+          });
+          return out;
+        }
+        function giftStyleKeyFor(persona) {
+          if (!persona) return "david";
+          var known = ["david", "xiaoshu", "pg", "qingsong", "mreasonchan", "mreasonchan2"];
+          if (known.indexOf(persona.id) >= 0) return persona.id;
+          if (persona.baseId && known.indexOf(persona.baseId) >= 0) return persona.baseId;
+          var text = ((persona.name || "") + " " + (persona.desc || "") + " " + (persona.blurb || "")).toLowerCase();
+          if (/古|玉|世家|王爺|皇帝|仙|江湖|民國/.test(text)) return "qingsong";
+          if (/音樂|歌手|舞台|偶像|樂隊/.test(text)) return "xiaoshu";
+          if (/溫柔|管家|照顧|家常|暖/.test(text)) return "mreasonchan";
+          if (/冷|金融|總裁|商|律師|醫生|教授/.test(text)) return "david";
+          if (/熱鬧|搞笑|爹|大叔|煙火/.test(text)) return "pg";
+          return "mreasonchan2";
+        }
+        function giftExtract(reply) {
+          if (typeof reply !== "string") return { text: reply, gift: null };
+          var m = reply.match(/\[\[GIFT:(\{[\s\S]*?\})\]\]\s*$/);
+          if (!m) {
+            return { text: reply.replace(/\[\[GIFT:[\s\S]*?\]\]/g, "").trim(), gift: null };
+          }
+          var text = reply.slice(0, m.index).trim();
+          var gift = null;
+          try {
+            var raw = JSON.parse(m[1]);
+            if (raw && GIFT_ITEM_TYPES.indexOf(raw.itemType) >= 0) {
+              gift = { itemType: raw.itemType, opened: false };
+              ["itemName", "occasion", "cardTitle", "cardSub", "note", "design"].forEach(function (k) {
+                if (typeof raw[k] === "string" && raw[k].trim()) gift[k] = raw[k].trim().slice(0, k === "design" ? 600 : 200);
+              });
+              if (!gift.itemName) gift.itemName = "一份禮物";
+            }
+          } catch (e) { gift = null; }
+          return { text: text || reply.replace(/\[\[GIFT:[\s\S]*?\]\]/g, "").trim(), gift: gift };
+        }
+        function giftLibraryPick(styleKey, itemType, personaId) {
+          var pool = (GIFT_LIBRARY_INDEX[styleKey] && GIFT_LIBRARY_INDEX[styleKey][itemType]) ||
+            (GIFT_LIBRARY_INDEX.david && GIFT_LIBRARY_INDEX.david[itemType]) || [];
+          if (!pool.length) return "";
+          var used = giftUsedImages[personaId] || [];
+          var fresh = pool.filter(function (id) { return used.indexOf(id) < 0; });
+          var choices = fresh.length ? fresh : pool;
+          var id = choices[Math.floor(Math.random() * choices.length)];
+          if (!giftUsedImages[personaId]) giftUsedImages[personaId] = [];
+          giftUsedImages[personaId].push(id);
+          if (giftUsedImages[personaId].length > 200) giftUsedImages[personaId] = giftUsedImages[personaId].slice(-200);
+          return id;
+        }
+        function giftFetchLibraryImage(id) {
+          if (giftImageCache[id]) return Promise.resolve(giftImageCache[id]);
+          if (giftImageLoading[id]) return giftImageLoading[id];
+          giftImageLoading[id] = fetch("gifts/" + id + ".txt").then(function (r) {
+            if (!r.ok) throw new Error("gift image " + r.status);
+            return r.text();
+          }).then(function (b64) {
+            var url = "data:image/jpeg;base64," + b64.trim();
+            giftImageCache[id] = url;
+            delete giftImageLoading[id];
+            return url;
+          }).catch(function (e) { delete giftImageLoading[id]; throw e; });
+          return giftImageLoading[id];
+        }
+        function giftCompressImage(dataUrl) {
+          return new Promise(function (resolve) {
+            var done = false;
+            var finish = function (v) { if (!done) { done = true; resolve(v); } };
+            setTimeout(function () { finish(dataUrl); }, 3000);
+            try {
+              var img = new Image();
+              img.onload = function () {
+                try {
+                  var scale = Math.min(1, 640 / Math.max(img.width, img.height));
+                  var cv = document.createElement("canvas");
+                  cv.width = Math.max(1, Math.round(img.width * scale));
+                  cv.height = Math.max(1, Math.round(img.height * scale));
+                  cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+                  finish(cv.toDataURL("image/jpeg", 0.82));
+                } catch (e) { finish(dataUrl); }
+              };
+              img.onerror = function () { finish(dataUrl); };
+              img.src = dataUrl;
+            } catch (e) { finish(dataUrl); }
+          });
+        }
+        function giftImagePrompt(gift) {
+          return "Realistic luxury jewellery product photography, close-up of one open gift box on a table, box size proportionate to the item, soft window light, shallow depth of field, photorealistic materials, no people, no hands, no text, no letters, no starry sky, no magic sparkles. Gift: " +
+            (gift.itemName || gift.itemType) + ". Design: " + (gift.design || "elegant, tasteful, high-end materials in an open presentation box") +
+            ". The item rests inside the open box on its cushion, clearly visible, one item only.";
+        }
+        function giftUseLibrary(msg, personaId, rerender) {
+          if (!msg.gift.imageId) msg.gift.imageId = giftLibraryPick(msg.gift.styleKey || "david", msg.gift.itemType, personaId);
+          if (!msg.gift.imageId) { storageSave(); return; }
+          storageSave();
+          giftFetchLibraryImage(msg.gift.imageId).then(function () { if (rerender) rerender(); }).catch(function () {});
+        }
+        function giftResolveImage(msg, personaId, rerender) {
+          if (!msg || !msg.gift || msg.gift.image) return;
+          var model = (chatSettings.giftImageModel || "").trim();
+          if (!model || chatSettings.provider === "anthropic" || !chatSettings.apiKey || !chatSettings.baseUrl) {
+            giftUseLibrary(msg, personaId, rerender);
+            return;
+          }
+          fetch(CHAT_API_BASE + "/giftimage", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ provider: chatSettings.provider, baseUrl: chatSettings.baseUrl, apiKey: chatSettings.apiKey, model: model, prompt: giftImagePrompt(msg.gift) })
+          }).then(function (r) { return r.json(); }).then(function (data) {
+            if (data && typeof data.image === "string" && data.image) {
+              return giftCompressImage(data.image).then(function (small) {
+                if (small && small.length <= 450000) msg.gift.image = small;
+                storageSave();
+                if (rerender) rerender();
+                if (!msg.gift.image) giftUseLibrary(msg, personaId, rerender);
+              });
+            }
+            giftUseLibrary(msg, personaId, rerender);
+          }).catch(function () { giftUseLibrary(msg, personaId, rerender); });
+        }
+        function giftBuildElement(m, personaId, rerender) {
+          var gift = m.gift;
+          var box = document.createElement("div");
+          box.className = "gift-box" + (gift.opened ? " open" : "");
+          box.setAttribute("role", "button");
+          box.setAttribute("aria-label", gift.opened ? "合上禮盒" : "輕觸掀開禮盒");
+          var stage = document.createElement("div");
+          stage.className = "gift-stage";
+          var src = gift.image || (gift.imageId ? giftImageCache[gift.imageId] : "");
+          if (src) {
+            var img = document.createElement("img");
+            img.src = src;
+            img.alt = gift.itemName || "禮物";
+            stage.appendChild(img);
+          } else if (gift.imageId) {
+            giftFetchLibraryImage(gift.imageId).then(function () { if (rerender) rerender(); }).catch(function () {});
+          }
+          var lid = document.createElement("div");
+          lid.className = "gift-lid";
+          var lidIcon = document.createElement("span");
+          lidIcon.className = "gift-lid-icon";
+          lidIcon.textContent = "🎁";
+          var lidText = document.createElement("span");
+          lidText.className = "gift-lid-text";
+          lidText.textContent = "輕觸掀蓋";
+          lid.appendChild(lidIcon);
+          lid.appendChild(lidText);
+          stage.appendChild(lid);
+          box.appendChild(stage);
+          var meta = document.createElement("div");
+          meta.className = "gift-meta";
+          var name = document.createElement("div");
+          name.className = "gift-name";
+          name.textContent = gift.itemName || "一份禮物";
+          meta.appendChild(name);
+          if (gift.occasion) {
+            var occ = document.createElement("div");
+            occ.className = "gift-occasion";
+            occ.textContent = gift.occasion;
+            meta.appendChild(occ);
+          }
+          var card = document.createElement("div");
+          card.className = "gift-card";
+          if (gift.cardTitle) {
+            var ct = document.createElement("div");
+            ct.className = "gift-card-title";
+            ct.textContent = gift.cardTitle;
+            card.appendChild(ct);
+          }
+          if (gift.cardSub) {
+            var cs = document.createElement("div");
+            cs.className = "gift-card-sub";
+            cs.textContent = gift.cardSub;
+            card.appendChild(cs);
+          }
+          if (gift.note) {
+            var nt = document.createElement("div");
+            nt.className = "gift-note";
+            nt.textContent = gift.note;
+            card.appendChild(nt);
+          }
+          if (gift.giver) {
+            var sg = document.createElement("div");
+            sg.className = "gift-sign";
+            sg.textContent = "—— " + gift.giver;
+            card.appendChild(sg);
+          }
+          meta.appendChild(card);
+          box.appendChild(meta);
+          box.addEventListener("click", function (ev) {
+            if (ev && ev.stopPropagation) ev.stopPropagation();
+            gift.opened = !gift.opened;
+            box.className = "gift-box" + (gift.opened ? " open" : "");
+            box.setAttribute("aria-label", gift.opened ? "合上禮盒" : "輕觸掀開禮盒");
+            storageSave();
+          });
+          return box;
+        }
+
         /* ---------- 節日信 ----------
            節日窗口內（前夕／當日／遲到一日，視乎節日）第一次喺陪伴版發訊息，
            嗰次回覆會變成一封按兩人聊天記憶現寫嘅節日信，每位陪伴者每個
@@ -7245,7 +7504,13 @@
             chatSetSending(false);
             $("chatPending").textContent = "諗緊，唔好催。";
             if (r.reply) {
-              var replyMsg = { role: "assistant", content: r.reply, ts: Date.now() };
+              var giftParsed = giftExtract(r.reply);
+              var replyMsg = { role: "assistant", content: giftParsed.text, ts: Date.now() };
+              if (giftParsed.gift) {
+                giftParsed.gift.giver = (currentPersona() && currentPersona().name) || "";
+                giftParsed.gift.styleKey = giftStyleKeyFor(currentPersona());
+                replyMsg.gift = giftParsed.gift;
+              }
               if (festivalEvents.length) {
                 replyMsg.festivalLetter = {
                   names: festivalEvents.map(function (ev) { return ev.name; }),
@@ -7269,6 +7534,7 @@
               chatReplyExtras = (activePersonaId === sendingPersonaId) ? extras : null;
               renderChat();
               storageSave();
+              if (replyMsg.gift) giftResolveImage(replyMsg, sendingPersonaId, renderChat);
               return;
             }
             chatStatus(chatErrorLine(r.errStatus || r.httpStatus));
@@ -7976,6 +8242,7 @@
             tx.className = m.role === "user" ? "story-user-block" : "story-prose";
             storyFormatNovel(tx, m.content);
             d.appendChild(tx);
+            if (m.role !== "user" && m.gift) d.appendChild(giftBuildElement(m, storyActiveCharId, renderStoryChat));
             if (typeof m.ts === "number" && isFinite(m.ts)) {
               var tm = document.createElement("span");
               tm.className = "chat-time";
@@ -8109,11 +8376,19 @@
           chatPostChat(context, null, { persona: currentChar(), noMcp: true, isStory: true }).then(function (r) {
             storySetSending(false);
             if (r.reply) {
-              storyHistory.push({ role: "assistant", content: r.reply, ts: Date.now() });
+              var storyGiftParsed = giftExtract(r.reply);
+              var storyReplyMsg = { role: "assistant", content: storyGiftParsed.text, ts: Date.now() };
+              if (storyGiftParsed.gift) {
+                storyGiftParsed.gift.giver = c.name || "";
+                storyGiftParsed.gift.styleKey = giftStyleKeyFor(c);
+                storyReplyMsg.gift = storyGiftParsed.gift;
+              }
+              storyHistory.push(storyReplyMsg);
               if (storyHistory.length > 200) storyHistory = storyHistory.slice(storyHistory.length - 200);
               storyHistories[storyActiveCharId] = storyHistory;
               renderStoryChat();
               storageSave();
+              if (storyReplyMsg.gift) giftResolveImage(storyReplyMsg, storyActiveCharId, renderStoryChat);
               return;
             }
             storyStatus(chatErrorLine(r.errStatus || r.httpStatus, true));
@@ -8784,6 +9059,7 @@
           delete chatHistories[id];
           delete festivalLettersDone[id];
           delete firstChatAt[id];
+          delete giftUsedImages[id];
           delete storyHistories[id];
           delete storySetups[id];
           delete personaOverrides[id];
