@@ -311,6 +311,18 @@
         border: 1px solid var(--border); background: var(--surface); color: var(--link);
       }
       .mini-btn.danger { color: var(--crimson); border-color: var(--crimson); }
+      .sync-box {
+        border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+        padding: 12px; margin-top: 12px;
+      }
+      .sync-box .sync-title { font-weight: 800; }
+      .sync-box label { display: block; font-size: 14px; font-weight: 700; color: var(--dim); margin-top: 10px; }
+      .sync-box input[type="text"], .sync-box input[type="password"] {
+        width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 8px; font-size: 16px;
+        border: 1px solid var(--border); background: var(--bg); color: var(--text);
+      }
+      .sync-box .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+      .sync-box .hint { margin-top: 8px; }
 
       /* colour pens: highlights */
       .hl { border-radius: 3px; padding: 0 1px; cursor: pointer; color: inherit; }
@@ -436,7 +448,21 @@
         <h2 class="serif">资料夹</h2>
         <button type="button" class="x" id="mat-close" aria-label="关闭资料夹">✕</button>
       </div>
-      <p class="hint">把联网搜到的资料粘贴到这里，做题时调出来和题目对照，也可以当补充知识点存着。资料会保存在这台设备的浏览器里，退出重进还在。</p>
+      <p class="hint">把联网搜到的资料粘贴到这里，做题时调出来和题目对照，也可以当补充知识点存着。资料会保存在这台设备的浏览器里，退出重进还在；开启自动同步后，也会同步到你的 GitHub 私有仓库。</p>
+      <div class="sync-box" id="sync-box">
+        <div class="sync-title">自动同步（GitHub 私有仓库）</div>
+        <p class="hint">只同步资料夹，不同步做题记录和色笔标注。令牌只存在这台设备的浏览器里，请只在自己的手机和 Pad 上填写。</p>
+        <label for="sync-repo">私有仓库</label>
+        <input type="text" id="sync-repo" value="442379129/tiku-materials-sync" autocomplete="off" autocapitalize="none" spellcheck="false" />
+        <label for="sync-token">令牌</label>
+        <input type="password" id="sync-token" placeholder="github_pat_…" autocomplete="off" autocapitalize="none" spellcheck="false" />
+        <div class="row">
+          <button type="button" class="mini-btn" id="sync-save">保存并同步</button>
+          <button type="button" class="mini-btn" id="sync-now">立即同步</button>
+          <button type="button" class="mini-btn danger" id="sync-clear">清除令牌</button>
+        </div>
+        <p class="hint" id="sync-status">未开启自动同步。</p>
+      </div>
       <form class="mat-form" id="mat-form">
         <label for="mat-title">标题</label>
         <input type="text" id="mat-title" placeholder="给这份资料起个名，例如：奥格斯堡和约要点" />
@@ -534,7 +560,7 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
       var ui = { chapter: "全部", typeFilter: "all", wrongOnly: false, confirmReset: false, keyword: "" };
 
       // ---------- materials + colour-pen highlights (saved on this device) ----------
-      var materials = []; // {id, title, content, source, qid}
+      var materials = []; // {id, uid, title, content, source, qid, updatedAt, deleted}
       var highlights = []; // {id, qid, text, color, note}
       var matSeq = 0, hlSeq = 0;
       var matEditingId = null;
@@ -572,6 +598,264 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
         } catch (e) {}
       }
       loadState();
+
+      // ---------- materials sync (GitHub private repo; materials only) ----------
+      var SYNC_KEY = "wms-question-bank-sync-v1";
+      var DEVICE_KEY = "wms-question-bank-device-id-v1";
+      var syncSettings = { repo: "442379129/tiku-materials-sync", token: "", lastSyncAt: 0 };
+      var syncTimer = null;
+      var syncingMaterials = false;
+      var lastSyncStartedAt = 0;
+
+      function deviceId() {
+        try {
+          var id = localStorage.getItem(DEVICE_KEY);
+          if (!id) {
+            id = "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+            localStorage.setItem(DEVICE_KEY, id);
+          }
+          return id;
+        } catch (e) { return "device"; }
+      }
+      // sync-merge-start
+      function hashString(str) {
+        var h1 = 0x811c9dc5, h2 = 0x01000193;
+        for (var i = 0; i < str.length; i++) {
+          var c = str.charCodeAt(i);
+          h1 ^= c; h1 = Math.imul(h1, 0x01000193);
+          h2 = Math.imul(h2 ^ c, 0x85ebca6b);
+        }
+        return (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16);
+      }
+      function materialKey(m) {
+        return [m.title || "", m.content || "", m.source || "", m.qid || ""].join("\u0001");
+      }
+      function normalizeMaterial(m) {
+        if (!m || typeof m !== "object") return null;
+        var out = {
+          id: String(m.id || ""),
+          uid: String(m.uid || ""),
+          title: String(m.title || ""),
+          content: String(m.content || ""),
+          source: String(m.source || ""),
+          qid: String(m.qid || ""),
+          updatedAt: typeof m.updatedAt === "number" ? m.updatedAt : 0,
+          deleted: !!m.deleted,
+        };
+        if (!out.uid) out.uid = "legacy-" + hashString(materialKey(out));
+        if (!out.id) out.id = out.uid;
+        return out;
+      }
+      function normalizeMaterials(list) {
+        var out = [];
+        (Array.isArray(list) ? list : []).forEach(function (m) {
+          var n = normalizeMaterial(m);
+          if (n) out.push(n);
+        });
+        return out;
+      }
+      function mergeMaterials(localList, remoteList) {
+        var byUid = {};
+        normalizeMaterials(localList).concat(normalizeMaterials(remoteList)).forEach(function (m) {
+          var cur = byUid[m.uid];
+          if (!cur || m.updatedAt > cur.updatedAt || (m.updatedAt === cur.updatedAt && m.deleted && !cur.deleted)) {
+            byUid[m.uid] = m;
+          }
+        });
+        var merged = Object.keys(byUid).map(function (k) { return byUid[k]; });
+        var byKey = {};
+        merged.forEach(function (m) {
+          if (m.deleted) return;
+          var key = materialKey(m);
+          var cur = byKey[key];
+          if (!cur || m.updatedAt > cur.updatedAt) byKey[key] = m;
+        });
+        merged.forEach(function (m) {
+          if (!m.deleted && byKey[materialKey(m)] !== m) {
+            m.deleted = true;
+            m.updatedAt = Math.max(m.updatedAt, byKey[materialKey(m)].updatedAt) + 1;
+          }
+        });
+        merged.sort(function (a, b) {
+          if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt;
+          return String(a.title).localeCompare(String(b.title));
+        });
+        return merged;
+      }
+      // sync-merge-end
+      function newMaterialUid() {
+        return "m-" + deviceId() + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+      }
+      function visibleMaterials() {
+        return materials.filter(function (m) { return !m.deleted; });
+      }
+      function loadSyncSettings() {
+        try {
+          var saved = JSON.parse(localStorage.getItem(SYNC_KEY) || "null");
+          if (saved && typeof saved === "object") {
+            if (typeof saved.repo === "string" && saved.repo) syncSettings.repo = saved.repo;
+            if (typeof saved.token === "string") syncSettings.token = saved.token;
+            if (typeof saved.lastSyncAt === "number") syncSettings.lastSyncAt = saved.lastSyncAt;
+          }
+        } catch (e) {}
+      }
+      function saveSyncSettings() {
+        try { localStorage.setItem(SYNC_KEY, JSON.stringify(syncSettings)); } catch (e) {}
+      }
+      function setSyncStatus(text) {
+        var el = document.getElementById("sync-status");
+        if (el) el.textContent = text;
+      }
+      function syncTimeText(ts) {
+        if (!ts) return "";
+        var d = new Date(ts);
+        function p(n) { return (n < 10 ? "0" : "") + n; }
+        return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+      }
+      function updateSyncUi() {
+        var repoEl = document.getElementById("sync-repo");
+        var tokenEl = document.getElementById("sync-token");
+        if (repoEl && document.activeElement !== repoEl) repoEl.value = syncSettings.repo;
+        if (tokenEl) tokenEl.placeholder = syncSettings.token ? "已保存令牌（留空不改）" : "github_pat_…";
+        if (!syncSettings.token) setSyncStatus("未开启自动同步。填好私有仓库和令牌后点“保存并同步”。");
+        else if (syncSettings.lastSyncAt) setSyncStatus("自动同步已开启 · 上次同步 " + syncTimeText(syncSettings.lastSyncAt) + " · 资料 " + visibleMaterials().length + " 份");
+        else setSyncStatus("自动同步已开启，等待第一次同步。");
+      }
+      function readSyncInputs() {
+        var repoEl = document.getElementById("sync-repo");
+        var tokenEl = document.getElementById("sync-token");
+        if (repoEl && repoEl.value.trim()) syncSettings.repo = repoEl.value.trim();
+        if (tokenEl && tokenEl.value.trim()) {
+          syncSettings.token = tokenEl.value.trim();
+          tokenEl.value = "";
+        }
+        saveSyncSettings();
+        updateSyncUi();
+      }
+      function parseSyncRepo() {
+        var parts = String(syncSettings.repo || "").trim().split("/");
+        if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+        return { owner: parts[0], repo: parts[1] };
+      }
+      function b64EncodeUtf8(str) {
+        var bytes = new TextEncoder().encode(str);
+        var bin = "";
+        for (var i = 0; i < bytes.length; i += 0x8000) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        }
+        return btoa(bin);
+      }
+      function b64DecodeUtf8(b64) {
+        var bin = atob(String(b64 || "").replace(/\s/g, ""));
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new TextDecoder().decode(bytes);
+      }
+      function githubHeaders() {
+        return {
+          "Accept": "application/vnd.github+json",
+          "Authorization": "Bearer " + syncSettings.token,
+          "X-GitHub-Api-Version": "2022-11-28",
+        };
+      }
+      async function syncMaterials(force) {
+        if (syncingMaterials) return;
+        if (!syncSettings.token) { updateSyncUi(); return; }
+        var now = Date.now();
+        if (!force && now - lastSyncStartedAt < 20000) return;
+        var target = parseSyncRepo();
+        if (!target) { setSyncStatus("同步失败：仓库要写成“用户名/仓库名”。"); return; }
+        syncingMaterials = true;
+        lastSyncStartedAt = now;
+        setSyncStatus("正在同步资料夹…");
+        var apiBase = "https://api.github.com/repos/" + encodeURIComponent(target.owner) + "/" + encodeURIComponent(target.repo);
+        try {
+          for (var attempt = 0; attempt < 2; attempt++) {
+            var repoRes = await fetch(apiBase, { headers: githubHeaders() });
+            if (repoRes.status === 404) throw new Error("找不到私有仓库，或令牌无权访问这个仓库。");
+            if (repoRes.status === 401 || repoRes.status === 403) throw new Error("令牌无效，或没有这个私有仓库的 Contents 读写权限。");
+            if (!repoRes.ok) throw new Error("GitHub 返回 " + repoRes.status + "，稍后再试。");
+
+            var fileRes = await fetch(apiBase + "/contents/materials.json?ref=main", { headers: githubHeaders() });
+            var remoteMaterials = [];
+            var sha = null;
+            if (fileRes.ok) {
+              var fileJson = await fileRes.json();
+              sha = fileJson.sha || null;
+              var parsed = JSON.parse(b64DecodeUtf8(fileJson.content || ""));
+              remoteMaterials = Array.isArray(parsed) ? parsed : (parsed.materials || []);
+            } else if (fileRes.status !== 404) {
+              if (fileRes.status === 401 || fileRes.status === 403) throw new Error("令牌无效，或没有这个私有仓库的 Contents 读写权限。");
+              throw new Error("读取云端资料失败，GitHub 返回 " + fileRes.status + "。");
+            }
+
+            materials = mergeMaterials(materials, remoteMaterials);
+            saveState();
+            renderMaterials();
+
+            var payload = {
+              version: 1,
+              updatedAt: new Date().toISOString(),
+              materials: materials,
+            };
+            var body = {
+              message: "Sync question bank materials",
+              content: b64EncodeUtf8(JSON.stringify(payload, null, 2)),
+              branch: "main",
+            };
+            if (sha) body.sha = sha;
+            var putRes = await fetch(apiBase + "/contents/materials.json", {
+              method: "PUT",
+              headers: Object.assign({ "Content-Type": "application/json" }, githubHeaders()),
+              body: JSON.stringify(body),
+            });
+            if (putRes.ok) {
+              syncSettings.lastSyncAt = Date.now();
+              saveSyncSettings();
+              updateSyncUi();
+              return;
+            }
+            if ((putRes.status === 409 || putRes.status === 422) && attempt === 0) continue;
+            if (putRes.status === 401 || putRes.status === 403) throw new Error("令牌无效，或没有这个私有仓库的 Contents 读写权限。");
+            if (putRes.status === 404) throw new Error("写入失败：请确认私有仓库已建好，并勾选了 README，让 main 分支存在。");
+            throw new Error("写入云端资料失败，GitHub 返回 " + putRes.status + "。");
+          }
+        } catch (e) {
+          setSyncStatus("同步失败：" + (e && e.message ? e.message : "网络连接失败，资料仍保存在本机。"));
+        } finally {
+          syncingMaterials = false;
+        }
+      }
+      function scheduleSync() {
+        if (!syncSettings.token) return;
+        if (syncTimer) clearTimeout(syncTimer);
+        syncTimer = setTimeout(function () { syncMaterials(true); }, 800);
+      }
+      function initMaterialsSync() {
+        loadSyncSettings();
+        updateSyncUi();
+        document.getElementById("sync-save").addEventListener("click", function () {
+          readSyncInputs();
+          if (!syncSettings.token) { setSyncStatus("先填令牌，再点“保存并同步”。"); return; }
+          syncMaterials(true);
+        });
+        document.getElementById("sync-now").addEventListener("click", function () {
+          readSyncInputs();
+          if (!syncSettings.token) { setSyncStatus("先填令牌，再点“立即同步”。"); return; }
+          syncMaterials(true);
+        });
+        document.getElementById("sync-clear").addEventListener("click", function () {
+          syncSettings.token = "";
+          syncSettings.lastSyncAt = 0;
+          saveSyncSettings();
+          updateSyncUi();
+          showToast("已清除本机令牌");
+        });
+        if (syncSettings.token) syncMaterials(false);
+      }
+      materials = normalizeMaterials(materials);
+      loadSyncSettings();
+
 
       function draft(q) {
         if (drafts[q.id]) return drafts[q.id];
@@ -1083,7 +1367,8 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
           z.innerHTML = '<button type="button" class="btn-plain" id="reset-btn">重新开始（清空记录）</button>';
           document.getElementById("reset-btn").addEventListener("click", function () { ui.confirmReset = true; renderReset(); });
         } else {
-          z.innerHTML = '<span class="reset-confirm"><span class="warn">会清掉全部 167 题的记录、资料夹和色笔标注，确定吗？</span>' +
+          var resetWarn = syncSettings.token ? "会清掉全部 167 题的记录、本机资料夹和色笔标注；已同步的资料下次同步会从云端回来，确定吗？" : "会清掉全部 167 题的记录、资料夹和色笔标注，确定吗？";
+          z.innerHTML = '<span class="reset-confirm"><span class="warn">' + resetWarn + '</span>' +
             '<button type="button" class="btn-danger" id="reset-yes">确定清空</button>' +
             '<button type="button" class="btn-plain" id="reset-no">取消</button></span>';
           document.getElementById("reset-yes").addEventListener("click", function () {
@@ -1180,12 +1465,16 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
         fillMatQidOptions(preselectQid || (matEditingId ? (findMat(matEditingId) || {}).qid : ""));
         if (preselectQid) matQid.value = preselectQid;
         renderMaterials();
+        updateSyncUi();
+        if (syncSettings.token) syncMaterials(false);
       }
       function closeMatPanel() { matPanel.hidden = true; syncFabs(); cancelMatEdit(); }
       fabMat.addEventListener("click", function () { openMatPanel(""); });
       document.getElementById("mat-close").addEventListener("click", closeMatPanel);
       function findMat(id) {
-        for (var i = 0; i < materials.length; i++) if (materials[i].id === id) return materials[i];
+        for (var i = 0; i < materials.length; i++) {
+          if (!materials[i].deleted && (materials[i].uid === id || materials[i].id === id)) return materials[i];
+        }
         return null;
       }
       function cancelMatEdit() {
@@ -1209,30 +1498,37 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
         matHint.hidden = true;
         if (matEditingId) {
           var m = findMat(matEditingId);
-          if (m) { m.title = title; m.content = content; m.source = matSource.value.trim(); m.qid = matQid.value || ""; }
+          if (m) {
+            m.title = title; m.content = content; m.source = matSource.value.trim(); m.qid = matQid.value || "";
+            m.updatedAt = Date.now(); m.deleted = false;
+          }
           showToast("资料已更新");
         } else {
           materials.unshift({
             id: "m" + (++matSeq),
+            uid: newMaterialUid(),
             title: title, content: content,
             source: matSource.value.trim(), qid: matQid.value || "",
+            updatedAt: Date.now(), deleted: false,
           });
           showToast("已存进资料夹");
         }
         cancelMatEdit();
         renderMaterials();
         saveState();
+        scheduleSync();
       });
       matFilter.addEventListener("change", renderMaterials);
       function renderMaterials() {
         var box = document.getElementById("mat-list");
         var f = matFilter.value || "all";
-        var items = materials.filter(function (m) {
+        var visible = visibleMaterials();
+        var items = visible.filter(function (m) {
           if (f === "all") return true;
           if (f === "none") return !m.qid;
           return m.qid === f;
         });
-        if (materials.length === 0) {
+        if (visible.length === 0) {
           box.innerHTML = '<p class="hint">资料夹还是空的。从网上搜到有用的资料，复制下来粘贴到上面就能存进来。</p>';
           return;
         }
@@ -1250,8 +1546,8 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
           }
           h += '<div class="row">';
           if (m.qid) h += '<button type="button" class="mat-qchip" data-matjump="' + m.qid + '">关联 ' + m.qid + " · 跳到题目</button>";
-          h += '<button type="button" class="mini-btn" data-matedit="' + m.id + '">编辑</button>';
-          h += '<button type="button" class="mini-btn danger" data-matdel="' + m.id + '">删除</button>';
+          h += '<button type="button" class="mini-btn" data-matedit="' + m.uid + '">编辑</button>';
+          h += '<button type="button" class="mini-btn danger" data-matdel="' + m.uid + '">删除</button>';
           h += "</div></div>";
           return h;
         }).join("");
@@ -1268,7 +1564,7 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
           b.addEventListener("click", function () {
             var m = findMat(b.getAttribute("data-matedit"));
             if (!m) return;
-            matEditingId = m.id;
+            matEditingId = m.uid;
             matTitle.value = m.title; matContent.value = m.content; matSource.value = m.source;
             fillMatQidOptions(m.qid);
             matSaveBtn.textContent = "保存修改";
@@ -1279,10 +1575,12 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
         box.querySelectorAll("[data-matdel]").forEach(function (b) {
           b.addEventListener("click", function () {
             var id = b.getAttribute("data-matdel");
-            materials = materials.filter(function (m) { return m.id !== id; });
+            var m = findMat(id);
+            if (m) { m.deleted = true; m.updatedAt = Date.now(); }
             if (matEditingId === id) cancelMatEdit();
             renderMaterials();
             saveState();
+            scheduleSync();
             showToast("资料已删除");
           });
         });
@@ -1462,6 +1760,7 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
       fillMatQidOptions("");
       renderMaterials();
       renderAll();
+      initMaterialsSync();
     </script>
   </body>
 </html>
