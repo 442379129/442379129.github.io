@@ -379,7 +379,7 @@
         <h1 class="serif">世界近代史（上）· 自助题库</h1>
         <p>
           共 375 题（第一章 31 · 第二章 25 · 第三章 47 · 第四章 57 · 第五章 117 · 第六章 96 · 跨章节 2），其中名词解释 27 题、简答题 58 题、论述题 25
-          题，其余为选择、判断、配对、排序等客观题。先自己作答，再点按钮看得分和解析；名词解释、简答题、论述题写完后对照参考答案与要点自评。答对满分的题会锁定，答案和解析固定显示；答错的题可以改了再做。只要一道题曾经答错过，它就会一直留在错题集里——就算后来订正答对、锁定了，也能用「只看错题」翻出来复习。
+          题，其余为选择、判断、配对、排序等客观题。先自己作答，再点按钮看得分和解析；名词解释、简答题、论述题写完后对照参考答案与要点自评。答对满分的题会锁定，答案和解析固定显示；答错的题可以改了再做。只要一道题曾经答错过，它就会一直留在错题集里——就算后来订正答对、锁定了，也能用「只看错题」翻出来复习。已检查的题可以点「重做本题」清掉这题的作答重新做，搜题面板里也可以「全部重做」从头再做一遍；重做不会影响错题集记录，曾经答错的题仍留在错题集里。
         </p>
         <p>
           文中<button type="button" class="term" id="sample-term">红色带虚线的词</button>可以点开看名词解释（解释为帮助理解的拓展说明，具体以教材为准）。用浏览器菜单把本页「添加到主屏幕」，下次点图标就能直接进来做题。右侧三个悬浮球：金色是搜题与筛选（顶部可输关键词即时搜题），绿色是资料夹（把联网查到的资料贴进来和题目对照），紫色是期末跳转（点一下先清掉筛选，直接跳到拿破仑帝国第一题 WMS-081）；做题时选中任意文字，还会弹出色笔，可以荧光标重点、用红笔圈、补笔记。做题记录、资料和标注会自动保存在这台设备的浏览器里，退出重进还在；想重来时在搜题面板里点「重新开始（清空记录）」。
@@ -557,7 +557,7 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
       // ---------- state (saved on this device) ----------
       var progress = {}; // id -> {score, answer, essayText, everWrong}
       var drafts = {};   // id -> {sel, tf, matchSel, orderRank, essayText, showRef, pts}
-      var ui = { chapter: "全部", typeFilter: "all", wrongOnly: false, confirmReset: false, keyword: "" };
+      var ui = { chapter: "全部", typeFilter: "all", wrongOnly: false, confirmReset: false, confirmRedoAll: false, keyword: "" };
 
       // ---------- materials + colour-pen highlights (saved on this device) ----------
       var materials = []; // {id, uid, title, content, source, qid, updatedAt, deleted}
@@ -987,6 +987,26 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
         saveState();
       }
 
+      // 重做：清作答/草稿/得分/锁定，保留 everWrong 错题集标记
+      function redoQuestion(q) {
+        var prev = progress[q.id];
+        if (prev && prev.everWrong) {
+          progress[q.id] = { score: null, answer: undefined, essayText: "", everWrong: true };
+        } else {
+          delete progress[q.id];
+        }
+        delete drafts[q.id];
+      }
+      function redoAll() {
+        var kept = {};
+        Object.keys(progress).forEach(function (id) {
+          if (progress[id] && progress[id].everWrong)
+            kept[id] = { score: null, answer: undefined, essayText: "", everWrong: true };
+        });
+        progress = kept;
+        drafts = {};
+      }
+
       function cardHtml(q) {
         var p = progress[q.id];
         var graded = !!p && p.score !== null && p.score !== undefined;
@@ -1089,7 +1109,8 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
               '<div class="sub">这道题已收进错题集；就算之后答对锁定，它也会留在错题集里方便回头复习。</div>';
           }
           if (!ESSAY_TYPES[q.type]) h += '<div class="ans">' + escHtml(correctAnswerText(q)) + "</div>";
-          h += '<p class="exp">' + rich(q.explanation) + "</p></div>";
+          h += '<p class="exp">' + rich(q.explanation) + "</p>";
+          h += '<button type="button" class="btn" data-act="redo" title="清掉这题的作答和得分重新做；错题集记录保留不变">重做本题（保留错题记录）</button></div>';
         }
         h += "</article>";
         return h;
@@ -1205,6 +1226,11 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
           recordScore(q, s2, idxs, d.essayText);
           renderAll();
           scrollToCard(q.id);
+        } else if (act === "redo") {
+          redoQuestion(q);
+          saveState();
+          renderAll();
+          scrollToCard(q.id);
         }
         saveState();
       });
@@ -1271,7 +1297,7 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
         panel.hidden = false;
         syncFabs();
       }
-      function closePanel() { panel.hidden = true; syncFabs(); ui.confirmReset = false; renderReset(); }
+      function closePanel() { panel.hidden = true; syncFabs(); ui.confirmReset = false; ui.confirmRedoAll = false; renderReset(); }
       fab.addEventListener("click", openPanel);
       fabJump.addEventListener("click", function () {
         document.getElementById("mat-panel").hidden = true;
@@ -1363,8 +1389,21 @@ const TERMS = {"新航路开辟": "15世纪末至16世纪初，欧洲航海家�
       // ---------- reset ----------
       function renderReset() {
         var z = document.getElementById("reset-zone");
-        if (!ui.confirmReset) {
-          z.innerHTML = '<button type="button" class="btn-plain" id="reset-btn">重新开始（清空记录）</button>';
+        if (ui.confirmRedoAll) {
+          z.innerHTML = '<span class="reset-confirm"><span class="warn">全部重做会清掉全部 375 题的作答、草稿、得分和锁定，从头再做；错题集记录、资料夹和色笔标注都保留，确定吗？</span>' +
+            '<button type="button" class="btn-danger" id="redoall-yes">确定全部重做</button>' +
+            '<button type="button" class="btn-plain" id="redoall-no">取消</button></span>';
+          document.getElementById("redoall-yes").addEventListener("click", function () {
+            redoAll();
+            ui.confirmRedoAll = false;
+            saveState();
+            renderAll();
+          });
+          document.getElementById("redoall-no").addEventListener("click", function () { ui.confirmRedoAll = false; renderReset(); });
+        } else if (!ui.confirmReset) {
+          z.innerHTML = '<button type="button" class="btn-plain" id="redoall-btn">全部重做（保留错题记录）</button>' +
+            '<button type="button" class="btn-plain" id="reset-btn">重新开始（清空记录）</button>';
+          document.getElementById("redoall-btn").addEventListener("click", function () { ui.confirmRedoAll = true; renderReset(); });
           document.getElementById("reset-btn").addEventListener("click", function () { ui.confirmReset = true; renderReset(); });
         } else {
           var resetWarn = syncSettings.token ? "会清掉全部 375 题的记录、本机资料夹和色笔标注；已同步的资料下次同步会从云端回来，确定吗？" : "会清掉全部 375 题的记录、资料夹和色笔标注，确定吗？";
